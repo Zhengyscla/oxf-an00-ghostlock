@@ -19,6 +19,8 @@
 
 4. 打开 `oxf-an00-onefile.exe` 按照你的想法填入功能序号即可
 
+> 想自行编译，或了解 `oxf-an00-onefile` / `.exe` 的打包与 CI 流程：见 [BUILD.md](BUILD.md)。
+
 ---
 
 ## ❤️ 支持作者
@@ -113,22 +115,27 @@ kallsyms。本仓库的 `tools/extract_kallsyms.py` 把它还原成 **206,378 �
 
 ```
 .
-├── apply_port.sh                 # 把 target 注入 IonStack-EBG 源码树
+├── BUILD.md                      # 构建 / CI / onefile 与 exe 说明
 ├── lion-port/
-│   ├── build_oxf_an00.sh         # NDK 构建（含 TLS 对齐修复 / strip / ghostlock）
-│   ├── src/ghostlock/            # ★ 单文件入口（内嵌 .so + hu，行为等同手工命令）
-│   └── src/targets/OXF-AN00/     # ★ 完整 target：EBG 实现 + 本机偏移
-│       ├── target.h              #   53 项偏移 + 结构体偏移（每项都有出处注释）
-│       ├── offset.h              #   钉死 target 选择
-│       ├── fops.c slide.c ...    #   已按 target.h 宏化硬编码（见 docs/移植记录）
-│       └── exp64/                #   futex/PI 写原语
-├── repro/                        # 一键复现（脚本 + 预编译 4 件套在 bin/）
+│   ├── build_oxf_an00.sh         # 自包含 NDK 构建（6 步：exp64 → hu → .so → ghostlock-core → onefile → 校验）
+│   ├── src/ghostlock/            # ★ 提权核心 ghostlock + 自解压单文件入口 onefile
+│   ├── src/common.h              #   公共内核利用源码（已随仓库自包含，无需再注入上游）
+│   ├── src/kernelsnitch/         #   KASLR / futex 辅助头
+│   ├── src/vmemmap.c / offset.h  #   vmemmap 探测与 target 选择
+│   └── src/targets/
+│       ├── OXF-AN00/             # ★ 完整 target：EBG 实现 + 本机偏移
+│       │   ├── target.h          #   53 项偏移 + 结构体偏移（每项都有出处注释）
+│       │   ├── offset.h          #   钉死 target 选择
+│       │   ├── fops.c slide.c ...#   已按 target.h 宏化硬编码（见 docs/移植记录）
+│       │   └── exp64/            #   futex/PI 写原语
+│       └── EBG-AN00/             #   上游 EBG 参考 target（不参与 OXF-AN00 构建）
+├── repro/                        # 一键复现（脚本 + 预编译二进制在 bin/）
 │   ├── ghostlock.sh              #   0 状态 / 1 root shell / 2 Magisk / 3 软重启 / 4 启动模块 / check 自检
-│   ├── ghostlock.bat             #   Windows 入口（功能与 ghostlock.sh 一致）
+│   ├── ghostlock.bat             #   Windows 批处理入口（功能与 ghostlock.sh 一致）
 │   ├── run_oxf_an00.sh           #   bash 版自动化（reboot → base → 提权 → Magisk）
 │   ├── run_oxf_an00_ebg.sh       #   上游 EBG 风格（参考）
 │   ├── 00_check.bat / 10_root.bat / soft_reboot.bat / exptry.bat  # 辅助/旧脚本
-│   ├── bin/                      #   cve-2026-43499 / cve-exp64 / hu / ghostlock + SHA256SUMS
+│   ├── bin/                      #   oxf-an00-onefile(.exe) + 旧四件套 cve-2026-43499 / cve-exp64 / hu / ghostlock + SHA256SUMS
 │   ├── magisk-payload/           #   Magisk 31.1 live 安装所需二进制与脚本
 │   ├── payload/                  #   magisk-43499-device.sh（setup.sh）/ grant.sh
 │   └── testmodule/               #   post-fs-data / service 测试模块
@@ -139,7 +146,11 @@ kallsyms。本仓库的 `tools/extract_kallsyms.py` 把它还原成 **206,378 �
 │   ├── dump_live_kallsyms.sh     # 设备端：导出 target 关心的符号地址
 │   ├── compare_live.py           # 真机 kallsyms ↔ target.h 逐项对账
 │   ├── check_ghostlock_blobs.py  # 校验 ghostlock 内嵌载荷与独立文件一致
+│   ├── pack_onefile.py           # 把 16 个资源打包成 .incbin 汇编 + manifest
+│   ├── check_onefile.py          # 校验 onefile 内嵌资源与源文件逐字节一致
 │   └── fix_tls.py                # PT_TLS.p_align -> 64（Bionic 硬性要求）
+├── windows-launcher/             # Windows 启动器 launcher.cpp（内嵌 onefile，用 adb 驱动）
+├── .github/workflows/build.yml   # 手动触发的 CI：构建两个产物，可选发布 Release
 ├── docs/
 │   ├── 实测记录.md                # 2026-12-05 真机实测：结果 / 日志 / 对账
 │   ├── logs/                     #   实测原始日志（exploit / magisk / kallsyms / 对比）
@@ -156,14 +167,23 @@ kallsyms。本仓库的 `tools/extract_kallsyms.py` 把它还原成 **206,378 �
 
 ### 4.1 编译
 
+源码树已自包含（公共内核利用源码与 `OXF-AN00` target 均在仓库内），无需再跑
+`apply_port.sh` 注入上游。完整说明见 [BUILD.md](BUILD.md)。
+
 ```bash
-bash apply_port.sh /path/to/IonStack-EBG     # 或直接 cp -a lion-port/src/targets/OXF-AN00 ...
-cd /path/to/IonStack-EBG/lion-port
+cd lion-port
 NDK=/path/to/android-ndk bash build_oxf_an00.sh
-# 产物: build/OXF-AN00/bin/{cve-2026-43499, cve-exp64, hu} -> 同时复制到 repro/bin/
+# 产物: repro/bin/oxf-an00-onefile（中间产物在 build/，脚本末尾自动自检）
 ```
 
-自检（推荐，先过再上机）：
+Windows 启动器（可选，需 g++ / objcopy；CI 用 mingw-w64 交叉编译）：
+
+```bash
+cd windows-launcher
+bash build_launcher.sh          # 产出 repro/bin/oxf-an00-onefile.exe
+```
+
+自检（构建脚本已内置，单独跑时）：
 
 ```bash
 TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64"   # Windows 下为 windows-x86_64
@@ -172,8 +192,9 @@ python ../tools/verify_offsets.py \
     --target-h src/targets/OXF-AN00/target.h \
     --clang "$CC" --build-dir . \
     --binary build/OXF-AN00/bin/cve-2026-43499 \
-    --binary build/OXF-AN00/bin/ghostlock
-# 92/92 项一致 + 预处理 must/must_not + 二进制 AArch64/内嵌 ELF/标签
+    --binary build/embed/ghostlock_core
+python ../tools/check_onefile.py ../repro/bin/oxf-an00-onefile build/onefile_staging
+# 92/92 项一致 + 预处理 must/must_not + 二进制 AArch64/内嵌 ELF/标签 + onefile 内嵌资源一致
 ```
 
 有 `BOOT.img` 时做**权威校验**（换机必做）：
@@ -187,26 +208,28 @@ python tools/derive_offsets.py --symbols out/symbols.json --raw out/kernel.raw \
 
 ### 4.2 上机
 
-**方式 A：单文件（推荐）** —— 一个静态二进制，内嵌了已验证的 `.so` 与 `hu` 客户端：
+**方式 A：单文件（推荐）** —— `repro/bin/oxf-an00-onefile` 是一个 AArch64 静态 ELF，内嵌提权核心 `ghostlock`、`ghostlock.sh` 与 Magisk payload，首次运行自解压到 `/data/local/tmp/`：
 
 ```bash
-adb push repro/bin/ghostlock /data/local/tmp/
-adb shell chmod 755 /data/local/tmp/ghostlock
-adb shell /data/local/tmp/ghostlock              # 提权 → 交互式 root shell
-adb shell /data/local/tmp/ghostlock -c id        # 提权 → 以 root 执行一条命令
+adb push repro/bin/oxf-an00-onefile /data/local/tmp/
+adb shell chmod 755 /data/local/tmp/oxf-an00-onefile
+adb shell -t /data/local/tmp/oxf-an00-onefile        # 提权 → 交互式 root shell（-t 分配 pty）
+adb shell /data/local/tmp/oxf-an00-onefile -c id     # 提权 → 以 root 执行一条命令
+adb shell /data/local/tmp/oxf-an00-onefile 2         # 提权 → Magisk 接管
 ```
 
-它会做四件事：检测 root 中继是否已在 → 把内嵌载荷释放到
-`/data/local/tmp/.ghostlock/` → 以 shell 身份跑 `LD_PRELOAD=... /system/bin/true`
-（与手工流程逐字等价）→ 等中继就绪后 exec `hu`，参数原样透传。
-`--status` 只查中继、`--exploit-only` 只提权、`--no-exploit` 跳过提权。
+| 命令 | 功能 |
+| --- | --- |
+| `oxf-an00-onefile` / `-c 'id'` / `-f <脚本>` | 提权 → 交互式 root shell / 执行一条命令 / 执行脚本 |
+| `oxf-an00-onefile --status` / `--exploit-only` | 只查中继 / 只提权 |
+| `oxf-an00-onefile 0` / `1` / `2 [zip]` / `3` / `4` | 状态 / root shell / Magisk 接管 / 软重启 / 启动模块 |
+| `oxf-an00-onefile check` | 环境自检 |
 
-> 中继已在时（同一 boot 已提权过）不会再释放载荷、也不会重复提权，所以直接在
-> root shell（`hu` / `su`）里运行 `ghostlock` 同样可用（2026-12-20 真机验证）。
-> 中继不在且当前是 uid=0 时会明确报错退出（exploit 必须以 shell(2000) 运行）。
+Windows 用户直接运行 `repro/bin/oxf-an00-onefile.exe`：它内嵌同一份 onefile，用系统 PATH 里的 `adb` 推送到手机并执行对应功能（无参数进入循环菜单，带参数如 `2` 执行一次即退出；`adb` 不在 PATH 时可用 `set ADB=C:\path\to\adb.exe` 指定），行为等价于 `repro/ghostlock.bat`。
 
-> Windows 下想要交互式 shell，用 `adb shell -t /data/local/tmp/ghostlock`
-> 强制分配 pty；不加 `-t` 时 `hu` 走逐行读 stdin 模式（也能用）。
+> 旧四件套 `repro/bin/{cve-2026-43499,cve-exp64,hu,ghostlock}` 仍保留在 `bin/` 便于调试/降级：其中 `ghostlock` 即提权核心（静态二进制，内嵌 `.so` 与 `hu`；把内嵌载荷释放到 `/data/local/tmp/.ghostlock/` 后以 `LD_PRELOAD` 触发，等中继就绪后 exec `hu`，参数原样透传；`--status` 只查中继、`--exploit-only` 只提权、`--no-exploit` 跳过提权）。中继已在时（同一 boot 已提权过）不会重复释放/提权；中继不在且当前是 uid=0 时会明确报错退出（exploit 必须以 shell(2000) 运行）。
+
+> Windows 下想要交互式 shell，用 `adb shell -t ...` 强制分配 pty；不加 `-t` 时 `hu` 走逐行读 stdin 模式（也能用）。
 
 **方式 B：多模式脚本** —— root shell / Magisk / 软重启 / 启动模块共一个入口：
 ```bash
@@ -355,12 +378,13 @@ adb shell "su -c 'grep -ci zygisk /proc/\$(pidof zygote64)/maps'"
 | 钉死 target | `offset.h` | 防止 `-I` 顺序导致选错 |
 | 去硬编码 | `fops.c` | `-0x538`→`TS_TASKS_OFF`、`0x540/0x7f0`→`TS_WALK_*`、`0x818/0xD00`→`TS_BLIND_*`、`0x900`→`TS_PI_BLOCKED_ON_OFF`、`0x42b0000/0x42b1000`→`HKIP_*`、diag 的 boot_id/ashmem 字符串→`snprintf(KIMG_ADDR(...))` |
 | KASLR 锚点 | `slide.c` | `worker_thread 0x102910` / `rcu_gp_kthread 0x1e2974`（size 不变 0x960/0x1aa8） |
-| 构建 | `build_oxf_an00.sh` | `-Wl,--strip-all`（exp64 9MB→0.9MB）+ 先 `fix_tls` 再 `.incbin` |
-| **单文件入口** | `src/ghostlock/` | `ghostlock`：静态二进制，内嵌 `.so` + `hu`；一条命令 → root shell（见 §4.2） |
+| 构建 | `build_oxf_an00.sh` | 自包含源码树（不再需要 `apply_port.sh`）+ 6 步构建：`-Wl,--strip-all`（exp64 9MB→0.9MB）、先 `fix_tls` 再 `.incbin`、最后打包 onefile 并自检 |
+| **单文件入口** | `src/ghostlock/` | `ghostlock`：静态二进制，内嵌 `.so` + `hu`；`onefile`：自解压总入口，内嵌提权核心 + `ghostlock.sh` + Magisk payload，一条命令 → root shell 或四功能（见 §4.2、[BUILD.md](BUILD.md)） |
 | **多模式脚本** | `repro/ghostlock.sh` | 1 root shell / 2 Magisk / 3 软重启 / 4 启动已安装模块 / 0 状态 / check 自检；KernelSU、APatch 因仅支持 GKI 已移除（保留 `KSU_LOAD` 钩子） |
-| **Windows 入口** | `repro/ghostlock.bat` | 与 `ghostlock.sh` 同功能；自动推送 ghostlock/ghostlock.sh 与 Magisk payload；已移除旧 `一键root.bat`、`模块加载器.bat` |
-| 工具链 | `tools/*.py` | 可复现的偏移推导 + 三层自检 + 真机对账 |
-| 校验清单 | `repro/bin/SHA256SUMS` | 预编译四件套的 SHA-256（构建脚本自动生成），便于核对二进制与源码 |
+| **Windows 入口** | `repro/ghostlock.bat` / `repro/bin/oxf-an00-onefile.exe` | 批处理与 `ghostlock.sh` 同功能；exe 为原生启动器（内嵌 onefile，用 adb 驱动，菜单循环）；已移除旧 `一键root.bat`、`模块加载器.bat` |
+| 工具链 | `tools/*.py` | 可复现的偏移推导 + 三层自检 + 真机对账 + onefile 打包/内嵌资源校验 |
+| CI | `.github/workflows/build.yml` | 仅手动触发的 GitHub Actions：构建 onefile + exe，可选发布 Release |
+| 校验清单 | `repro/bin/SHA256SUMS` | `oxf-an00-onefile` 与旧四件套的 SHA-256（构建脚本自动生成），便于核对二进制与源码 |
 
 ---
 

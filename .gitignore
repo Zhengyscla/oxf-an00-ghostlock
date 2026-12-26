@@ -1,10 +1,19 @@
-# 运行/构建产物
-repro/logs/
+# 构建中间产物
 lion-port/build/
 out/
+# windows-launcher 的 exe 是中间产物，最终交付在 repro/bin/
+windows-launcher/oxf-an00-onefile.exe
+windows-launcher/payload.bin
+
+# 临时/缓存
 __pycache__/
 *.pyc
+*.o
+*.log
 
-# 临时备份
+# 备份
 *.bak
 *.bak[0-9]*
+
+# 本地 NDK 解压目录（若放在仓库内）
+android-ndk-*/
