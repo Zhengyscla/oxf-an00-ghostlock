@@ -7,19 +7,32 @@
 > 目标：一键 uid=0 + SELinux 真 permissive + Magisk live 安装，
 > 全部只用普通 `adb shell`，不需要解锁 bootloader、不需要 `adb root`。
 
+本仓库是 OXF-AN00 的完整适配包，包含三部分：
+
+- **开箱即用的成品**：`repro/bin/oxf-an00-onefile`（Android 单文件）与 `repro/bin/oxf-an00-onefile.exe`（Windows 启动器）；
+- **自包含的源码树**：`lion-port/`，装好 Android NDK 后一条命令即可重新编译（见 §4.1 与 [BUILD.md](BUILD.md)）；
+- **可复核的文档**：偏移怎么算、怎么验证、真机实测结果、踩过的坑（见 §7 后的「文档导航」与 `docs/`）。
+
+| 你是… | 从哪里看起 |
+| --- | --- |
+| 只想在手机上用 | 下面「快速开始」，下载 Release 里的 `oxf-an00-onefile.exe` |
+| 想自己编译 / 改偏移 / 适配别的机型 | §4.1、[BUILD.md](BUILD.md)、[`docs/移植记录.md`](docs/移植记录.md)、[`docs/兼容性.md`](docs/兼容性.md) |
+| 想核对偏移与真机证据 | §6、[`docs/偏移与校验.md`](docs/偏移与校验.md)、[`docs/实测记录.md`](docs/实测记录.md) |
+
+> ⚠️ 内核漏洞利用有 panic / 变砖风险，**仅限自有设备的安全研究**，先备份数据；详见 §8。
+
 ---
 
-# 你想要的快速提取方式：
+## 快速开始（普通用户）
 
-1. 添加 `adb` 命令至系统PATH
+1. 电脑安装 `adb` 并加入系统 `PATH`（命令行能直接运行 `adb version` 即可）。
+2. 打开手机：开发者选项里打开 **USB 调试** 与 **「仅充电」时允许调试**；插上电脑，USB 模式选「仅充电」。
+3. 到 Release 页面下载 `oxf-an00-onefile.exe`（Windows 一键入口；Android 端单文件为 `oxf-an00-onefile`）。
+4. 双击 `oxf-an00-onefile.exe`，按菜单输入功能序号并回车：`0` 状态 / `1` root shell / `2` Magisk 接管 / `3` 软重启 / `4` 启动已安装模块 / `check` 环境自检。
 
-2. 在Release页面下载 `oxf-an00-onefile.exe`
-
-3. 打开手机，开发者选项 `允许仅充电进行调试` ，插上电脑，点击 `仅充电`
-
-4. 打开 `oxf-an00-onefile.exe` 按照你的想法填入功能序号即可
-
-> 想自行编译，或了解 `oxf-an00-onefile` / `.exe` 的打包与 CI 流程：见 [BUILD.md](BUILD.md)。
+- 只支持 **HONOR V30（OXF-AN00）/ HarmonyOS 4.2.x / 内核 5.10.43**，其它机型或固件不要直接套用（见 §1、[`docs/兼容性.md`](docs/兼容性.md)）。
+- 重启后 live Magisk 与 root 中继会消失（文件保留），重新运行一次即可。
+- 没有 Windows、想自己编译，或想了解 onefile / exe 的打包与 CI 流程：见 §4.1 与 [BUILD.md](BUILD.md)。
 
 ---
 
@@ -35,7 +48,7 @@
 
 **能做，而且偏移不是猜的。**
 
-`oxf-an00-20261127/BOOT.img` 是 gzip 压缩的完整内核 Image，里面带完整的
+`oxf-an00-20261127/BOOT.img`（分析用的固件提取目录，不随仓库分发）是 gzip 压缩的完整内核 Image，里面带完整的
 kallsyms。本仓库的 `tools/extract_kallsyms.py` 把它还原成 **206,378 条符号**，
 `oxf-an00-20261127/kernel/symbols.txt` 给的 **30 个外部锚点中 24 个符号地址
 全部精确命中**（其余 6 个是结构体/代码旁证）。在此基础上重算了 target 需要的
@@ -58,9 +71,10 @@ kallsyms。本仓库的 `tools/extract_kallsyms.py` 把它还原成 **206,378 �
 | --- | --- |
 | 符号偏移（53 项） | ✅ 从内核 Image 的 kallsyms 重算，30 锚点交叉验证 |
 | 结构体偏移 | ✅ 镜像静态数据 + llvm-objdump 反汇编双重反证 |
-| target 源码/构建 | ✅ NDK r30 实测编译通过，产出 AArch64 四件套（含单文件 ghostlock） |
+| target 源码/构建 | ✅ NDK r30 实测编译通过；自包含源码树，产出 AArch64 四件套 + `oxf-an00-onefile` 单文件 |
 | 目标常量落地 | ✅ 预处理级 + 二进制级自检通过（旧 EBG 常量已全部消失） |
 | **真机链路** | ✅ **已实测**（OXF-AN00 / 4.2.0.125）：`uid=0` + permissive + Magisk 31.1 一次成功 |
+| **交付入口** | ✅ `oxf-an00-onefile`（内嵌提权核心 + `ghostlock.sh` + Magisk payload）/ `oxf-an00-onefile.exe`；打包层不改 exploit 本体，内嵌资源与 exe 内嵌校验通过 |
 | **单文件 `ghostlock`** | ✅ 冷启动实测：`adb shell /data/local/tmp/ghostlock` → root shell（22.99s，2/2 冷启动一次命中） |
 | 真机偏移对账 | ✅ `/proc/kallsyms` 25 符号 + 5 派生断言全部一致 |
 | Zygisk / LSPosed | ✅ 已验证：Magisk 自带 Zygisk 可用；Zygisk Next / LSPosed 模块用本工具的软重启/功能 4 加载后生效（见 §6.3） |
@@ -231,14 +245,17 @@ Windows 用户直接运行 `repro/bin/oxf-an00-onefile.exe`：它内嵌同一份
 
 > Windows 下想要交互式 shell，用 `adb shell -t ...` 强制分配 pty；不加 `-t` 时 `hu` 走逐行读 stdin 模式（也能用）。
 
-**方式 B：多模式脚本** —— root shell / Magisk / 软重启 / 启动模块共一个入口：
-```bash
-adb push repro/ghostlock.sh /data/local/tmp/
-adb shell chmod 755 /data/local/tmp/ghostlock.sh
-adb shell sh /data/local/tmp/ghostlock.sh      # 交互菜单
-adb shell sh /data/local/tmp/ghostlock.sh 2    # 直接走 Magisk 接管
-adb shell sh /data/local/tmp/ghostlock.sh 4    # 启动 Magisk Manager 装的模块
+**方式 B：Windows 批处理** —— `repro/ghostlock.bat`（GBK + CRLF，双击运行；等价于 exe 的交互菜单，会自动把 `ghostlock`、`ghostlock.sh` 与 Magisk payload 推到手机再执行）：
+
+```bat
+repro\ghostlock.bat            :: 交互菜单
+repro\ghostlock.bat 2          :: Magisk 接管
+repro\ghostlock.bat 4          :: 启动已安装模块
 ```
+
+> onefile 运行时会把同样的 `ghostlock` 与 `ghostlock.sh` 释放到 `/data/local/tmp/`，所以也可以直接 `adb shell sh /data/local/tmp/ghostlock.sh 2` 调脚本；手工单独推 `ghostlock.sh` 时需同时部署 `ghostlock` 与 Magisk payload（默认路径 `/data/local/tmp/ghostlock`、`/data/local/tmp/magisk-adb`，见 [`repro/README.md`](repro/README.md)）。
+
+菜单/参数 `0`–`4` 与 `check` 的实测结果：
 
 | 模式 | 功能 | 本机实测 |
 | --- | --- | --- |
@@ -258,22 +275,18 @@ adb shell sh /data/local/tmp/ghostlock.sh 4    # 启动 Magisk Manager 装的模
 > 本机华为 vendor 5.10.43 无法加载（取证见 `docs/实测记录.md` §9.4）。
 > exploit 侧仍保留 `KSU_LOAD=1` → `load_ko_lio` 钩子，可自备本内核专用 `.ko`。
 
-> Windows 用户直接双击 `repro/ghostlock.bat`（或 `ghostlock.bat 0/1/2/3/4/check`），
-> 功能与 `ghostlock.sh` 一致。
-
 > 脚本不再等 `uptime >= 120s`：无论开机多久都直接提权，未稳定时只打印一条警告
 > （实测刚开机 ~25s 就触发会 panic 重启，建议重启后等约 2 分钟再跑；
 > `SKIP_WAIT=1` 可关闭警告）。提权时会把 `ghostlock` 二进制打印的日志原样输出。
-> 手工直接跑 `ghostlock` 时也请注意这一点。
 
-**方式 C：手工/脚本** —— 等价于上面第 3 步的那条长命令：
+**方式 C：自动化脚本 / 手工调试** —— 适合开发者复现完整链路：
 
 ```bash
 cd repro
 bash run_oxf_an00.sh 2 --perf        # reboot -> base 泄露 -> 提权 -> Magisk -> 自检
 ```
 
-Windows 用户双击 `repro/ghostlock.bat`。详见 [`repro/README.md`](repro/README.md)。
+其它脚本（`run_oxf_an00_ebg.sh` / `zy0.sh` / `oc_zygisk.sh` 等）、环境变量与 Windows 无 bash 环境的手工走法见 [`repro/README.md`](repro/README.md)。
 
 ---
 
@@ -331,6 +344,8 @@ adb shell "su -c 'grep -ci zygisk /proc/\$(pidof zygote64)/maps'"
 完整日志与对账输出：**[docs/实测记录.md](docs/实测记录.md)**、
 [`docs/logs/`](docs/logs/)。
 
+> `oxf-an00-onefile` / `.exe` 是 2026-12-20 新增的**打包入口**：内嵌的 `ghostlock`、`ghostlock.sh` 与 Magisk payload 就是上表已实测的文件（`tools/check_onefile.py` 逐字节校验），打包层不修改 exploit 本体；打包与校验说明见 `docs/实测记录.md` §14。
+
 ### 6.2 离线已验证
 
 * 内核 Image 解压、kallsyms 还原：206,378 符号；`symbols.txt` 的 30 个锚点中 24 个符号地址精确命中（另 6 个是结构体/代码旁证）；
@@ -360,8 +375,8 @@ adb shell "su -c 'grep -ci zygisk /proc/\$(pidof zygote64)/maps'"
    `kernelpatch.ko`。boot.img 因 bootloader 锁 + AVB 不可改。
 3. **多轮成功率**：累计 5 次冷启动中 4 次第 1 轮命中，1 次在 CFI 阶段失败
    （`misc_fops mismatch`、`SET_NAME=-1/25`，本 boot 留下污染标记，需 `adb reboot`
-   后重试，重启后第 1 轮命中）。上游统计单轮 30~50%，脚本/单文件入口会自动等
-   `boot_completed=1 && uptime>=120s`，失败时如实报错并提示重启。
+   后重试，重启后第 1 轮命中）。上游统计单轮 30~50%，失败时如实报错并提示重启；
+   脚本/单文件入口不再自动等待开机稳定（见 §4.2 的警告）。
 4. **重启后**：Magisk 是 live 安装，重启后 `magiskd` 与中继都不在（文件保留），
    重跑一次即可。
 
@@ -385,6 +400,22 @@ adb shell "su -c 'grep -ci zygisk /proc/\$(pidof zygote64)/maps'"
 | 工具链 | `tools/*.py` | 可复现的偏移推导 + 三层自检 + 真机对账 + onefile 打包/内嵌资源校验 |
 | CI | `.github/workflows/build.yml` | 仅手动触发的 GitHub Actions：构建 onefile + exe，可选发布 Release |
 | 校验清单 | `repro/bin/SHA256SUMS` | `oxf-an00-onefile` 与旧四件套的 SHA-256（构建脚本自动生成），便于核对二进制与源码 |
+
+---
+
+## 文档导航
+
+| 文档 | 内容 | 适合谁 |
+| --- | --- | --- |
+| [README.md](README.md) | 项目总览、快速开始、成功判据、已知限制 | 所有人 |
+| [BUILD.md](BUILD.md) | 本地构建、onefile / exe 打包流程、GitHub Actions 与 Release 发布 | 想编译 / 发版的人 |
+| [`repro/README.md`](repro/README.md) | 设备端脚本、环境变量、无 bash 环境手工走法、验证命令 | 上手调试的人 |
+| [`docs/实测记录.md`](docs/实测记录.md) | 2026-12-05 ~ 12-20 真机实测全过程与日志索引 | 想看证据的人 |
+| [`docs/偏移与校验.md`](docs/偏移与校验.md) | 53 项偏移全表 + 每项取证方式 + 自校验命令 | 核对 / 移植偏移的人 |
+| [`docs/移植记录.md`](docs/移植记录.md) | 从 `BOOT.img` 还原 kallsyms、重算偏移、构建 target 的全过程 | 移植到新机型的人 |
+| [`docs/兼容性.md`](docs/兼容性.md) | 机型矩阵、相近机型差异速查、自己移植的四步 | 换机型的人 |
+| [`docs/踩坑记录.md`](docs/踩坑记录.md) | 17 个坑：症状 / 根因 / 判据 | 遇到问题先查这里 |
+| [`docs/logs/`](docs/logs/) | 真机原始日志（exploit / Magisk / kallsyms 对账） | 复核数据 |
 
 ---
 

@@ -1,6 +1,36 @@
 # repro/ — 一键复现（OXF-AN00）
 
+本目录是设备端脚本与预编译二进制。**普通用户只需要 `bin/oxf-an00-onefile.exe`（Windows）或 `bin/oxf-an00-onefile`（Android）**；其余脚本用于开发与调试。完整用法与注意事项以根目录 [README.md](../README.md) 为准。
+
+## 推荐入口：oxf-an00-onefile
+
+```bash
+adb push bin/oxf-an00-onefile /data/local/tmp/
+adb shell chmod 755 /data/local/tmp/oxf-an00-onefile
+adb shell -t /data/local/tmp/oxf-an00-onefile        # 提权 → 交互式 root shell（-t 分配 pty）
+adb shell /data/local/tmp/oxf-an00-onefile 2         # 提权 → Magisk 接管
+```
+
+| 命令 | 功能 | 等价于 |
+| --- | --- | --- |
+| `oxf-an00-onefile` / `-c 'id'` / `-f <脚本>` | 提权 → root shell / 执行一条命令 / 执行脚本 | `ghostlock` |
+| `oxf-an00-onefile 1`（或 `shell`/`root`） | root shell | `ghostlock.sh 1` |
+| `oxf-an00-onefile 2 [zip]`（`magisk`） | Magisk 接管（可带本地模块 zip） | `ghostlock.sh 2` |
+| `oxf-an00-onefile 3`（`reboot`/`soft`） | 软重启（只重启框架，内核 / root 中继 / uptime 不变） | `ghostlock.sh 3` |
+| `oxf-an00-onefile 4`（`modules`） | 启动已安装模块 | `ghostlock.sh 4` |
+| `oxf-an00-onefile 0`（`status`） | 状态：root / Magisk / 模块 / Zygisk / LSPosed / permissive | `ghostlock.sh 0` |
+| `oxf-an00-onefile check` | 环境自检 | `ghostlock.sh check` |
+
+首次运行会把内嵌资源自解压到 `/data/local/tmp/`（`.ghostlock-bundle/` 与 `magisk-adb/`），之后按参数分发。**只做打包，不改 exploit 本体**；打包与校验见 [../BUILD.md](../BUILD.md)。
+
+Windows 直接运行 `bin/oxf-an00-onefile.exe`：内嵌同一份 onefile，用系统 PATH 里的 `adb` 推送到手机并执行（无参数进入循环菜单，执行完回到主菜单；`set ADB=C:\path\to\adb.exe` 可指定 adb），行为等价于 `ghostlock.bat`。
+
+> `bin/` 同时保留旧四件套 `cve-2026-43499` / `cve-exp64` / `hu` / `ghostlock` 作为调试与降级备用；
+> `cd bin && sha256sum -c SHA256SUMS` 可一次核对全部 5 个文件。
+
 ## 多模式脚本 ghostlock.sh
+
+`ghostlock.sh` 的 0–4 / check 功能已包含在 onefile 里（运行时自动释放到 `/data/local/tmp/`），一般不需要单独推送。单独使用时默认从 `/data/local/tmp/ghostlock` 找提权核心、从 `/data/local/tmp/magisk-adb` 找 Magisk payload，需自行部署这两者：
 
 ```bash
 adb push ghostlock.sh /data/local/tmp/
@@ -36,7 +66,10 @@ Windows 用户直接双击 `ghostlock.bat`，支持同样的菜单与 `0/1/2/3/4
 > 的全部日志（`SKIP_WAIT=1` 可关闭这条警告）。手工直接跑 `ghostlock` 时也请注意。
 
 
-## 最快提取：单文件 ghostlock
+## 旧入口：单文件 ghostlock（提权核心）
+
+> 现在推荐用上面的 `oxf-an00-onefile`（内嵌同一份 `ghostlock`，外加 `ghostlock.sh` 与 Magisk payload）。
+> `ghostlock` 仍可单独使用，作为「只提权」的最小入口，也是 onefile 内部调用的提权核心。
 
 ```bash
 adb push bin/ghostlock /data/local/tmp/
@@ -66,13 +99,13 @@ adb shell -t /data/local/tmp/ghostlock           # 提权并进交互式 root sh
 
 1. **adb 在 PATH**，或设环境变量 `REPRO_ADB=/path/to/adb`。
 2. **设备已开 USB 调试**，USB 连接方式选「传输文件」。
-3. 二进制：本仓库 `repro/bin/` 已带**用本包编译好**的四件套
-   （`cve-2026-43499` / `cve-exp64` / `hu` / `ghostlock`），可用
+3. 二进制：本仓库 `repro/bin/` 已带编译好的 `oxf-an00-onefile` / `oxf-an00-onefile.exe`，
+   以及旧四件套（`cve-2026-43499` / `cve-exp64` / `hu` / `ghostlock`），可用
    `cd repro/bin && sha256sum -c SHA256SUMS` 核对完整性。要自己编：
 
    ```bash
    cd ../lion-port && NDK=/path/to/android-ndk bash build_oxf_an00.sh
-   # 产物同时落到 ../repro/bin/
+   # 产物更新 ../repro/bin/oxf-an00-onefile（旧四件套不覆盖）
    ```
 
 > 上机前建议先离线自检：
