@@ -46,7 +46,6 @@
 
 ## 0. 大量尝试下的结论
 
-**能做，而且偏移不是猜的。**
 
 `oxf-an00-20261127/BOOT.img`（分析用的固件提取目录，不随仓库分发）是 gzip 压缩的完整内核 Image，里面带完整的
 kallsyms。本仓库的 `tools/extract_kallsyms.py` 把它还原成 **206,378 条符号**，
@@ -63,7 +62,7 @@ kallsyms。本仓库的 `tools/extract_kallsyms.py` 把它还原成 **206,378 �
 > `anon_pipe_buf_ops` 差 `+0xb80`。所以 **EBG 的二进制不能直接跑**，必须按新
 > 偏移重编 —— 这正是本仓库做的事。
 
-**这不是纸上推演：2026-12-05 在 OXF-AN00 / 4.2.0.125 测试机上实测，第一轮 16.5 秒
+**在 OXF-AN00 / 4.2.0.125 测试机上实测，第一轮 16.5 秒
 提权成功，uid=0 + permissive + Magisk 31.1 全部到位，真机 kallsyms 对账 25/25 全中。**
 详见 [docs/实测记录.md](docs/实测记录.md)。
 
@@ -92,7 +91,7 @@ kallsyms。本仓库的 `tools/extract_kallsyms.py` 把它还原成 **206,378 �
 | 内核 | **Linux 5.10.43** aarch64（`_text = 0xffffffc010000000`） |
 | 系统 | HarmonyOS 4.2.x（`104.0.0.xxxC00`，user build） |
 | BOOT.img | 30 MB；`ANDROID!` v2 头，page=0x800，**kernel_addr=0x80000**，gzip 内核 |
-| 需要 | 开 USB 调试、USB 连接方式选「传输文件」 |
+| 需要 | 开 USB 调试、USB 连接方式选「仅充电」 |
 | 不需要 | root、解锁 bootloader、TWRP、`adb root` |
 
 ---
@@ -346,7 +345,7 @@ adb shell "su -c 'grep -ci zygisk /proc/\$(pidof zygote64)/maps'"
 
 > `oxf-an00-onefile` / `.exe` 是 2026-12-20 新增的**打包入口**：内嵌的 `ghostlock`、`ghostlock.sh` 与 Magisk payload 就是上表已实测的文件（`tools/check_onefile.py` 逐字节校验），打包层不修改 exploit 本体；打包与校验说明见 `docs/实测记录.md` §14。
 
-### 6.2 离线已验证
+### 6.2 已验证
 
 * 内核 Image 解压、kallsyms 还原：206,378 符号；`symbols.txt` 的 30 个锚点中 24 个符号地址精确命中（另 6 个是结构体/代码旁证）；
 * 53 项偏移与 target.h 逐项一致（`derive_offsets.py` ALL OK）；
